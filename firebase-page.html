@@ -406,8 +406,16 @@ body::before {
       <button class="confirm-copy-btn" onclick="copyAmount()">📋 نسخ</button>
     </div>
     <div class="amount-copy-row" id="amountCopyRow" style="display:none">
-      <button class="confirm-copy-btn opt" onclick="copyLabeled('total')">المجموع الكلي</button>
-      <button class="confirm-copy-btn opt" onclick="copyLabeled('disc')">المجموع الكلي بعد الخصم</button>
+      <button class="confirm-copy-btn opt" onclick="showLabeledAction('total')">المجموع الكلي</button>
+      <button class="confirm-copy-btn opt" onclick="showLabeledAction('disc')">المجموع الكلي بعد الخصم</button>
+    </div>
+    <div class="amount-copy-row" id="labeledActionRow" style="display:none;flex-direction:column;gap:8px;margin-top:8px;padding:10px;border:1px solid rgba(0,0,0,.08);border-radius:12px;background:rgba(0,0,0,.02)">
+      <div id="labeledActionTitle" style="font-size:13px;font-weight:800;color:var(--text)">المجموع الكلي</div>
+      <div style="display:flex;gap:8px">
+        <button class="confirm-copy-btn opt" style="flex:1" onclick="sendLabeled()">📤 إرسال</button>
+        <button class="confirm-copy-btn opt" style="flex:1" onclick="copyLabeled()">📋 نسخ</button>
+      </div>
+      <button class="confirm-copy-btn opt" style="width:100%;opacity:.8" onclick="closeLabeledAction()">إلغاء</button>
     </div>
     <div class="confirm-files" id="confirmFilesList"></div>
     <label style="display:flex;align-items:center;gap:8px;margin:10px 0 14px;font-size:13px;font-weight:700;color:var(--text);cursor:pointer">
@@ -1868,15 +1876,54 @@ function copyAmount(){
     navigator.clipboard.writeText(t).then(ok).catch(() => legacyCopy(t) ? ok() : fail());
   }else{ legacyCopy(t) ? ok() : fail(); }
 }
-function copyLabeled(kind){
+let pendingLabeledKind = null;
+function buildLabeledText(kind){
+  const toSend = filteredEntries.filter(e => selectedIds.has(e.id));
+  const lines = toSend.map(e => {
+    const a = amountOf(e.id);
+    const amt = (a!=null && !isNaN(a)) ? (fmtAmount(a) + " د.ع") : "—";
+    return e.name + " : " + amt;
+  });
+  lines.push("");
   const label = kind === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
-  const text = label + " : " + fmtAmount(confirmTotal) + " د.ع";
-  const ok = () => toast("✅ تم نسخ: " + label);
-  const fail = () => toast("❌ فشل النسخ");
-  if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(ok).catch(() => legacyCopy(text) ? ok() : fail());
-  }else{ legacyCopy(text) ? ok() : fail(); }
+  lines.push(label + " : " + fmtAmount(confirmTotal) + " د.ع");
+  return lines.join("\n");
 }
+function showLabeledAction(kind){
+  pendingLabeledKind = kind;
+  const label = kind === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
+  const row = document.getElementById("labeledActionRow");
+  const title = document.getElementById("labeledActionTitle");
+  if(title) title.textContent = label;
+  if(row) row.style.display = "flex";
+}
+function closeLabeledAction(){ pendingLabeledKind = null; const row=document.getElementById("labeledActionRow"); if(row) row.style.display="none"; }
+window.showLabeledAction=showLabeledAction; window.closeLabeledAction=closeLabeledAction;
+async function copyLabeled(kind){
+  const k = kind || pendingLabeledKind;
+  if(!k) return;
+  const label = k === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
+  const text = buildLabeledText(k);
+  const ok = await copyTextSafe(text);
+  toast(ok ? "✅ تم نسخ: " + label : "❌ فشل النسخ");
+  closeLabeledAction();
+}
+async function sendLabeled(){
+  const k = pendingLabeledKind;
+  if(!k) return;
+  const label = k === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
+  const text = buildLabeledText(k);
+  closeLabeledAction();
+  try{
+    if(navigator.share){
+      await navigator.share({text, title: label});
+    }else{
+      const ok = await copyTextSafe(text);
+      toast(ok ? "تم نسخ التفاصيل (المشاركة غير مدعومة)" : "❌ فشل النسخ");
+    }
+  }catch(e){ if(e?.name !== "AbortError") toast("صار خطأ بالمشاركة"); }
+}
+window.sendLabeled=sendLabeled;
 function legacyCopy(text){
   try{
     const ta = document.createElement("textarea");
