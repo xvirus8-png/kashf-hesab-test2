@@ -410,6 +410,10 @@ body::before {
       <button class="confirm-copy-btn opt" onclick="copyLabeled('disc')">المجموع الكلي بعد الخصم</button>
     </div>
     <div class="confirm-files" id="confirmFilesList"></div>
+    <label style="display:flex;align-items:center;gap:8px;margin:10px 0 14px;font-size:13px;font-weight:700;color:var(--text);cursor:pointer">
+      <input type="checkbox" id="includeShareText" style="width:18px;height:18px;accent-color:#0d6efd">
+      <span>إرسال نص التفاصيل مع الملفات</span>
+    </label>
     <div class="confirm-btns">
       <button class="confirm-btn cancel" onclick="closeConfirm()">إلغاء</button>
       <button class="confirm-btn ok" onclick="doSend()">إرسال</button>
@@ -1852,6 +1856,79 @@ function copyAmount(){
   }else{
     legacyCopy(t) ? ok() : fail();
   }
+}
+function copyLabeled(kind){
+  const label = kind === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
+  const text = label + " : " + fmtAmount(confirmTotal) + " د.ع";
+  const ok = () => toast("✅ تم نسخ: " + label);
+  const fail = () => toast("❌ فشل النسخ");
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(ok).catch(() => legacyCopy(text) ? ok() : fail());
+  }else{
+    legacyCopy(text) ? ok() : fail();
+  }
+}
+function legacyCopy(text){
+  try{
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    const done = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return done;
+  }catch{ return false; }
+}
+window.copyAmount=copyAmount;
+
+function buildShareText(entries){
+  const lines = entries.map(e=>{
+    const a = amountOf(e.id);
+    const amt = (a!=null && !isNaN(a)) ? (fmtAmount(a) + " د.ع") : "—";
+    return "- " + e.name + ": " + amt;
+  });
+  const total = entries.reduce((s,e)=>s + (amountOf(e.id)||0), 0);
+  lines.push("");
+  lines.push("المجموع الكلي: " + fmtAmount(total) + " د.ع");
+  return "تفاصيل الملفات:\n" + lines.join("\n");
+}
+async function doSend(){
+  closeConfirm();
+  const toSend = filteredEntries.filter(e => selectedIds.has(e.id));
+  if(!toSend.length) return;
+  const includeText = !!document.getElementById("includeShareText")?.checked;
+  const shareText = includeText ? buildShareText(toSend) : "";
+  openProgress(toSend);
+  const downloaded = await downloadParallel(toSend);
+  document.getElementById("progressClose").style.display="block";
+  document.getElementById("progressTitle").textContent = downloaded.length===toSend.length ? "تم تجهيز الملفات" : `تم ${downloaded.length} من ${toSend.length}`;
+  if(!downloaded.length){ toast("فشل تجهيز الملفات"); return; }
+  await sleep(500); closeProgress();
+  try{
+    if(navigator.canShare && navigator.canShare({files: downloaded})){
+      const payload = {files: downloaded};
+      if(shareText) { payload.text = shareText; payload.title = "تفاصيل الملفات"; }
+      await navigator.share(payload);
+      clearSel();
+    }else{
+      downloaded.forEach(file => {
+        const url = URL.createObjectURL(file);
+        const a = document.createElement("a"); a.href = url; a.download = file.name; a.click();
+        setTimeout(()=>URL.revokeObjectURL(url), 3000);
+      });
+      if(shareText){ try{ await navigator.clipboard.writeText(shareText); toast("تم نسخ نص التفاصيل"); }catch{} }
+    }
+  }catch(e){ if(e?.name !== "AbortError") toast("صار خطأ بالمشاركة"); }
+}
+function copyAmount(){
+  const el = document.getElementById("confirmAmountText");
+  const t = el ? el.textContent.replace(/[^d.,]/g,"") : "";
+  if(!t) return;
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(()=>toast("تم النسخ")).catch(()=>legacyCopy(t)?toast("تم النسخ"):toast("فشل النسخ")); }
+  else { legacyCopy(t)?toast("تم النسخ"):toast("فشل النسخ"); }
 }
 function copyLabeled(kind){
   const label = kind === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
