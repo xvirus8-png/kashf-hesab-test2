@@ -1846,16 +1846,27 @@ function sendSelected(){
 }
 function closeConfirm(){ document.getElementById("confirmOverlay").classList.remove("show"); }
 window.closeConfirm=closeConfirm; window.sendSelected=sendSelected;
+async function copyTextSafe(text){
+  if(!text) return false;
+  try{ if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(text); return true; } }catch{}
+  return !!legacyCopy(text);
+}
+function downloadFiles(files){
+  files.forEach(file => {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a"); a.href = url; a.download = file.name; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url), 3000);
+  });
+}
 function copyAmount(){
   const el = document.getElementById("confirmAmountText");
-  const t = el.textContent.replace(/[💰\s]/g,"");
+  const t = el ? el.textContent.replace(/[💰\s]/g,"") : "";
   const ok = () => toast("✅ تم نسخ المبلغ");
   const fail = () => toast("❌ فشل النسخ");
+  if(!t) return fail();
   if(navigator.clipboard && navigator.clipboard.writeText){
     navigator.clipboard.writeText(t).then(ok).catch(() => legacyCopy(t) ? ok() : fail());
-  }else{
-    legacyCopy(t) ? ok() : fail();
-  }
+  }else{ legacyCopy(t) ? ok() : fail(); }
 }
 function copyLabeled(kind){
   const label = kind === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
@@ -1864,9 +1875,7 @@ function copyLabeled(kind){
   const fail = () => toast("❌ فشل النسخ");
   if(navigator.clipboard && navigator.clipboard.writeText){
     navigator.clipboard.writeText(text).then(ok).catch(() => legacyCopy(text) ? ok() : fail());
-  }else{
-    legacyCopy(text) ? ok() : fail();
-  }
+  }else{ legacyCopy(text) ? ok() : fail(); }
 }
 function legacyCopy(text){
   try{
@@ -1907,78 +1916,33 @@ async function doSend(){
   document.getElementById("progressTitle").textContent = downloaded.length===toSend.length ? "تم تجهيز الملفات" : `تم ${downloaded.length} من ${toSend.length}`;
   if(!downloaded.length){ toast("فشل تجهيز الملفات"); return; }
   await sleep(500); closeProgress();
-  try{
-    if(navigator.canShare && navigator.canShare({files: downloaded})){
-      const payload = {files: downloaded};
-      if(shareText) { payload.text = shareText; payload.title = "تفاصيل الملفات"; }
-      await navigator.share(payload);
-      clearSel();
-    }else{
-      downloaded.forEach(file => {
-        const url = URL.createObjectURL(file);
-        const a = document.createElement("a"); a.href = url; a.download = file.name; a.click();
-        setTimeout(()=>URL.revokeObjectURL(url), 3000);
-      });
-      if(shareText){ try{ await navigator.clipboard.writeText(shareText); toast("تم نسخ نص التفاصيل"); }catch{} }
-    }
-  }catch(e){ if(e?.name !== "AbortError") toast("صار خطأ بالمشاركة"); }
-}
-function copyAmount(){
-  const el = document.getElementById("confirmAmountText");
-  const t = el ? el.textContent.replace(/[^d.,]/g,"") : "";
-  if(!t) return;
-  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t).then(()=>toast("تم النسخ")).catch(()=>legacyCopy(t)?toast("تم النسخ"):toast("فشل النسخ")); }
-  else { legacyCopy(t)?toast("تم النسخ"):toast("فشل النسخ"); }
-}
-function copyLabeled(kind){
-  const label = kind === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
-  const text = label + " : " + fmtAmount(confirmTotal) + " د.ع";
-  const ok = () => toast("✅ تم نسخ: " + label);
-  const fail = () => toast("❌ فشل النسخ");
-  if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(text).then(ok).catch(() => legacyCopy(text) ? ok() : fail());
-  }else{
-    legacyCopy(text) ? ok() : fail();
-  }
-}
-function legacyCopy(text){
-  try{
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.top = "-1000px";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.focus(); ta.select();
-    const done = document.execCommand("copy");
-    document.body.removeChild(ta);
-    return done;
-  }catch{ return false; }
-}
-window.copyAmount=copyAmount;
 
-async function doSend(){
-  closeConfirm();
-  const toSend = filteredEntries.filter(e => selectedIds.has(e.id));
-  if(!toSend.length) return;
-  openProgress(toSend);
-  const downloaded = await downloadParallel(toSend);
-  document.getElementById("progressClose").style.display="block";
-  document.getElementById("progressTitle").textContent = downloaded.length===toSend.length ? "✅ اكتمل التحضير" : `⚠️ تم ${downloaded.length} من ${toSend.length}`;
-  if(!downloaded.length){ toast("فشل تحميل الملفات"); return; }
-  await sleep(500); closeProgress();
+  let textCopied = false;
+  if(shareText) textCopied = await copyTextSafe(shareText);
   try{
-    if(navigator.canShare && navigator.canShare({files: downloaded})){
-      await navigator.share({files: downloaded});
+    const payloadWithText = shareText ? {files: downloaded, text: shareText, title: "تفاصيل الملفات"} : {files: downloaded};
+    const canShareFiles = !!(navigator.canShare && navigator.canShare({files: downloaded}));
+    const canSharePayload = !!(navigator.canShare && navigator.canShare(payloadWithText));
+    if(canShareFiles && (!shareText || canSharePayload)){
+      await navigator.share(payloadWithText);
+      if(shareText && !canSharePayload) toast(textCopied ? "تم نسخ التفاصيل، الصقها بالمحادثة" : "شارك الملفات، انسخ التفاصيل يدويًا");
       clearSel();
-    }else{
-      downloaded.forEach(file => {
-        const url = URL.createObjectURL(file);
-        const a = document.createElement("a"); a.href = url; a.download = file.name; a.click();
-        setTimeout(()=>URL.revokeObjectURL(url), 3000);
-      });
+      return;
     }
-  }catch(e){ if(e?.name !== "AbortError") toast("صار خطأ بالمشاركة"); }
+    if(canShareFiles && shareText && !canSharePayload){
+      await navigator.share({files: downloaded});
+      toast(textCopied ? "تم إرسال الملفات، التفاصيل منسوخة للصقها" : "تم إرسال الملفات، انسخ التفاصيل يدويًا");
+      clearSel();
+      return;
+    }
+    downloadFiles(downloaded);
+    if(shareText) toast(textCopied ? "تم تنزيل الملفات ونسخ التفاصيل" : "تم تنزيل الملفات، انسخ التفاصيل يدويًا");
+    clearSel();
+  }catch(e){
+    if(e?.name === "AbortError") return;
+    downloadFiles(downloaded);
+    toast(shareText ? (textCopied ? "تعذر المشاركة، نزلت الملفات والتفاصيل منسوخة" : "تعذر المشاركة، نزلت الملفات") : "تعذر المشاركة، تم تنزيل الملفات");
+  }
 }
 
 // PROGRESS
