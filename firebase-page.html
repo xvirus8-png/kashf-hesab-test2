@@ -1884,7 +1884,6 @@ function buildLabeledText(kind){
     const amt = (a!=null && !isNaN(a)) ? (fmtAmount(a) + " د.ع") : "—";
     return e.name + " : " + amt;
   });
-  lines.push("");
   const label = kind === "disc" ? "المجموع الكلي بعد الخصم" : "المجموع الكلي";
   lines.push(label + " : " + fmtAmount(confirmTotal) + " د.ع");
   return lines.join("\n");
